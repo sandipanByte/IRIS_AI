@@ -29,7 +29,7 @@ button { color: inherit; }
 .ambient-one { top: -300px; left: 28%; background: #347d93; }
 .ambient-two { right: -310px; bottom: -180px; background: #7852ce; opacity: .1; }
 .brand { display: inline-flex; align-items: center; gap: 10px; color: #f1f5ff; text-decoration: none; font: 800 20px Manrope, sans-serif; letter-spacing: -.8px; }
-.brand-mark { display: inline-flex; align-items: center; justify-content: center; color: var(--cyan); font-size: 25px; text-shadow: 0 0 24px #66e4d188; }
+.brand-mark { display: block; width: 31px; height: 31px; flex: 0 0 auto; object-fit: contain; }
 .brand-ai { color: var(--cyan); font-weight: 600; }
 .eyebrow, .workspace-label, .panel-kicker, .section-label, .insight-label, .camera-overlay-label, .auth-footer, .app-footer {
   font-family: "DM Mono", monospace;
@@ -199,7 +199,7 @@ button { color: inherit; }
   .auth-footer { margin-top: 43px; }
   .sidebar { position: static; width: auto; height: 59px; flex-direction: row; align-items: center; justify-content: space-between; padding: 0 17px; border-right: 0; border-bottom: 1px solid var(--line); }
   .sidebar .brand { margin: 0; font-size: 17px; }
-  .sidebar .brand-mark { font-size: 21px; }
+  .sidebar .brand-mark { width: 27px; height: 27px; }
   .workspace-label, .side-nav, .privacy-card { display: none; }
   .sidebar-bottom { margin: 0; }
   .user-row { gap: 7px; padding: 0; border: 0; }
