@@ -1,0 +1,5 @@
+{
+  "name": "IRIS AI",
+  "description": "IRIS AI turns your webcam into a private, interactive visual intelligence dashboard.",
+  "requestFramePermissions": ["camera"]
+}

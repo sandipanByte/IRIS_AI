@@ -1,0 +1,15 @@
+{
+  "name": "iris-ai",
+  "version": "1.0.0",
+  "private": true,
+  "description": "IRIS AI turns your webcam into a private, interactive visual intelligence dashboard.",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node --check server.js && node --check api/config.js && node --check app.js",
+    "lint": "node --check server.js && node --check api/config.js && node --check app.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}

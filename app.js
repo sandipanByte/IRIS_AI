@@ -77,20 +77,178 @@
     $("password").value = "";
   }
 
+  function createLocalMockSupabase() {
+    const STORAGE_KEY = "iris_ai_local_workspace_v1";
+    const listeners = new Set();
+    let state = { users: {}, session: null, events: [] };
+
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === "object") {
+          state = {
+            users: parsed.users || {},
+            session: parsed.session || null,
+            events: Array.isArray(parsed.events) ? parsed.events : []
+          };
+        }
+      }
+    } catch (_err) {
+      // Fallback to in-memory state when localStorage is unavailable
+    }
+
+    function persist() {
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (_err) {
+        // Ignore storage errors in restricted iframes
+      }
+    }
+
+    function notify(event, sessionState) {
+      listeners.forEach((callback) => {
+        try {
+          callback(event, sessionState);
+        } catch (_err) {
+          // Ignore listener errors
+        }
+      });
+    }
+
+    function createId() {
+      if (window.crypto && typeof window.crypto.randomUUID === "function") {
+        return window.crypto.randomUUID();
+      }
+      return `local-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    }
+
+    function makeSession(email) {
+      const normalized = email.trim().toLowerCase();
+      const existing = state.users[normalized];
+      const userId = existing ? existing.id : createId();
+      return {
+        access_token: "local-session",
+        user: { id: userId, email: normalized }
+      };
+    }
+
+    return {
+      auth: {
+        async getSession() {
+          return { data: { session: state.session }, error: null };
+        },
+        onAuthStateChange(callback) {
+          listeners.add(callback);
+          return { data: { subscription: { unsubscribe: () => listeners.delete(callback) } } };
+        },
+        async signInWithPassword({ email, password }) {
+          const normalized = (email || "").trim().toLowerCase();
+          if (!normalized || !password || password.length < 8) {
+            return { data: { session: null, user: null }, error: new Error("Enter a valid email and an 8+ character password.") };
+          }
+          const existing = state.users[normalized];
+          if (existing && existing.password !== password) {
+            return { data: { session: null, user: null }, error: new Error("Incorrect password for this local account.") };
+          }
+          if (!existing) {
+            state.users[normalized] = { id: createId(), email: normalized, password };
+          }
+          state.session = makeSession(normalized);
+          persist();
+          notify("SIGNED_IN", state.session);
+          return { data: { session: state.session, user: state.session.user }, error: null };
+        },
+        async signUp({ email, password }) {
+          const normalized = (email || "").trim().toLowerCase();
+          if (!normalized || !password || password.length < 8) {
+            return { data: { session: null, user: null }, error: new Error("Enter a valid email and an 8+ character password.") };
+          }
+          if (state.users[normalized]) {
+            return { data: { session: null, user: null }, error: new Error("An account with this email already exists. Try signing in.") };
+          }
+          state.users[normalized] = { id: createId(), email: normalized, password };
+          state.session = makeSession(normalized);
+          persist();
+          notify("SIGNED_IN", state.session);
+          return { data: { session: state.session, user: state.session.user }, error: null };
+        },
+        async signOut() {
+          state.session = null;
+          persist();
+          notify("SIGNED_OUT", null);
+          return { error: null };
+        }
+      },
+      from(_table) {
+        return {
+          select() {
+            return {
+              order(_column, { ascending } = {}) {
+                return {
+                  async limit(count) {
+                    const currentUserId = state.session?.user?.id;
+                    const rows = state.events
+                      .filter((row) => !currentUserId || row.user_id === currentUserId)
+                      .sort((a, b) => ascending
+                        ? new Date(a.created_at) - new Date(b.created_at)
+                        : new Date(b.created_at) - new Date(a.created_at))
+                      .slice(0, count);
+                    return { data: rows, error: null };
+                  }
+                };
+              }
+            };
+          },
+          insert(payload) {
+            return {
+              select() {
+                return {
+                  async single() {
+                    const row = {
+                      id: createId(),
+                      user_id: payload.user_id,
+                      event_type: payload.event_type,
+                      description: payload.description,
+                      created_at: new Date().toISOString()
+                    };
+                    state.events.unshift(row);
+                    state.events = state.events.slice(0, 100);
+                    persist();
+                    return { data: row, error: null };
+                  }
+                };
+              }
+            };
+          }
+        };
+      }
+    };
+  }
+
   async function loadConfig() {
     const response = await fetch("/api/config", { headers: { Accept: "application/json" }, cache: "no-store" });
     const config = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(config.error || "IRIS is not configured yet. Add the Supabase project settings to your deployment.");
-    if (!config.supabaseUrl || !config.supabaseAnonKey || !window.supabase) {
-      throw new Error("Supabase configuration is incomplete. Check your Vercel environment variables.");
+    if (config.mode === "local" || !config.supabaseUrl || !config.supabaseAnonKey) {
+      supabaseClient = createLocalMockSupabase();
+    } else {
+      if (!window.supabase) {
+        throw new Error("Supabase SDK failed to load. Check your internet connection.");
+      }
+      supabaseClient = window.supabase.createClient(config.supabaseUrl, config.supabaseAnonKey, {
+        auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true }
+      });
     }
-    supabaseClient = window.supabase.createClient(config.supabaseUrl, config.supabaseAnonKey, {
-      auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true }
-    });
     const { data, error } = await supabaseClient.auth.getSession();
     if (error) throw error;
     if (data.session) showApp(data.session.user);
-    else authView.hidden = false;
+    else {
+      authView.hidden = false;
+      if (config.mode === "local") {
+        showNotice("Local preview mode — sign in with any email and 8+ character password.", false);
+      }
+    }
     supabaseClient.auth.onAuthStateChange((_event, sessionState) => {
       if (sessionState) showApp(sessionState.user);
       else showAuth();
